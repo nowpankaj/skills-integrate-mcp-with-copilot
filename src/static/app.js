@@ -3,6 +3,64 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const signupContainer = document.getElementById("signup-container");
+  const userMenuBtn = document.getElementById("user-menu-btn");
+  const loginModal = document.getElementById("login-modal");
+  const closeLogin = document.getElementById("close-login");
+  const loginForm = document.getElementById("login-form");
+  const loginStatus = document.getElementById("login-status");
+
+  let isAuthenticated = false;
+  let authToken = sessionStorage.getItem("teacherToken");
+  let authUsername = null;
+
+  function authHeaders(extraHeaders = {}) {
+    return authToken
+      ? { ...extraHeaders, Authorization: `Bearer ${authToken}` }
+      : extraHeaders;
+  }
+
+  async function checkAuthStatus() {
+    try {
+      const response = await fetch("/auth/status", {
+        headers: authHeaders(),
+      });
+      const status = await response.json();
+      setAuthenticated(status.authenticated, status.username);
+    } catch (error) {
+      setAuthenticated(false);
+    }
+  }
+
+  function setAuthenticated(authenticated, username = null) {
+    isAuthenticated = authenticated;
+    authUsername = username;
+    signupContainer.classList.toggle("hidden", !authenticated);
+    userMenuBtn.title = authenticated
+      ? `Logged in as ${username}. Click to log out.`
+      : "Teacher login";
+    userMenuBtn.textContent = authenticated ? "🚪" : "👤";
+    fetchActivities();
+  }
+
+  function openLoginModal() {
+    if (isAuthenticated) {
+      logout();
+      return;
+    }
+    loginModal.classList.remove("hidden");
+    document.getElementById("username").focus();
+  }
+
+  async function logout() {
+    await fetch("/logout", {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    authToken = null;
+    sessionStorage.removeItem("teacherToken");
+    setAuthenticated(false);
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -30,7 +88,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${isAuthenticated ? `<button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button>` : ""}</li>`
                   )
                   .join("")}
               </ul>
@@ -80,6 +138,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/unregister?email=${encodeURIComponent(email)}`,
         {
           method: "DELETE",
+          headers: authHeaders(),
         }
       );
 
@@ -124,6 +183,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/signup?email=${encodeURIComponent(email)}`,
         {
           method: "POST",
+          headers: authHeaders(),
         }
       );
 
@@ -155,6 +215,48 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  userMenuBtn.addEventListener("click", openLoginModal);
+  closeLogin.addEventListener("click", () => loginModal.classList.add("hidden"));
+  loginModal.addEventListener("click", (event) => {
+    if (event.target === loginModal) {
+      loginModal.classList.add("hidden");
+    }
+  });
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    try {
+      const response = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.getElementById("username").value,
+          password: document.getElementById("password").value,
+        }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        loginStatus.textContent = result.detail || "Login failed";
+        loginStatus.className = "message error";
+        loginStatus.classList.remove("hidden");
+        return;
+      }
+
+      authToken = result.token;
+      sessionStorage.setItem("teacherToken", authToken);
+      loginForm.reset();
+      loginModal.classList.add("hidden");
+      loginStatus.classList.add("hidden");
+      setAuthenticated(true, result.username);
+    } catch (error) {
+      loginStatus.textContent = "Login failed";
+      loginStatus.className = "message error";
+      loginStatus.classList.remove("hidden");
+    }
+  });
+
   // Initialize app
-  fetchActivities();
+  checkAuthStatus();
 });
